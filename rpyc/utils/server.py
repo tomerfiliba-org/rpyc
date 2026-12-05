@@ -331,6 +331,8 @@ class ThreadPoolServer(Server):
         self._active_connection_queue = Queue.Queue()
         # a dictionary fd -> connection
         self.fd_to_conn = {}
+        # guards fd_to_conn and the poll registration, which the worker and polling threads share
+        self._conn_lock = threading.RLock()
         # a polling object to be used be the polling thread
         self.poll_object = poll()
 
@@ -364,32 +366,33 @@ class ThreadPoolServer(Server):
     def _remove_from_inactive_connection(self, fd):
         '''removes a connection from the set of inactive ones'''
         # unregister the connection in the polling object
-        try:
-            self.poll_object.unregister(fd)
-        except KeyError:
-            # the connection has already been unregistered
-            pass
+        with self._conn_lock:
+            try:
+                self.poll_object.unregister(fd)
+            except KeyError:
+                # the connection has already been unregistered
+                pass
 
-    def _drop_connection(self, fd):
-        '''removes a connection by closing it and removing it from internal structs'''
-        conn = None
-
-        # cleanup fd_to_conn dictionary
-        try:
-            conn = self.fd_to_conn[fd]
+    def _drop_connection(self, fd, conn=None):
+        '''removes a connection by closing it and removing it from internal structs.
+        If conn is given, it is dropped only while fd still maps to that connection: fd
+        numbers are reused once a socket is closed, so a late event for an old connection
+        must not close the connection that now holds the same fd.'''
+        with self._conn_lock:
+            current = self.fd_to_conn.get(fd)
+            if current is None or (conn is not None and current is not conn):
+                # already removed, or the fd now belongs to another connection
+                return
             del self.fd_to_conn[fd]
-        except KeyError:
-            # the active connection has already been removed
-            pass
 
         # close connection
         self.logger.info(f"Closing connection for fd {fd}")
-        if conn:
-            conn.close()
+        current.close()
 
     def _add_inactive_connection(self, fd):
         '''adds a connection to the set of inactive ones'''
-        self.poll_object.register(fd, "reh")
+        with self._conn_lock:
+            self.poll_object.register(fd, "reh")
 
     def _handle_poll_result(self, connlist):
         '''adds a connection to the set of inactive ones'''
@@ -427,16 +430,20 @@ class ThreadPoolServer(Server):
 
     def _serve_requests(self, fd):
         '''Serves requests from the given connection and puts it back to the appropriate queue'''
+        conn = self.fd_to_conn.get(fd)
+        if conn is None:
+            # the connection was dropped while its fd was waiting in the active queue
+            return
         # serve a maximum of RequestBatchSize requests for this connection
         for _ in range(self.request_batch_size):
             try:
-                if not self.fd_to_conn[fd].poll():  # note that poll serves the request
+                if not conn.poll():  # note that poll serves the request
                     # we could not find a request, so we put this connection back to the inactive set
                     self._add_inactive_connection(fd)
                     return
             except EOFError:
                 # the connection has been closed by the remote end. Close it on our side and return
-                self._drop_connection(fd)
+                self._drop_connection(fd, conn)
                 return
             except Exception:
                 # put back the connection to active queue in doubt and raise the exception to the upper level
@@ -494,8 +501,9 @@ class ThreadPoolServer(Server):
             addrinfo = sock.getpeername()
             fd = conn.fileno()
             self.logger.debug(f"Created connection to {addrinfo} with fd {fd}")
-            self.fd_to_conn[fd] = conn
-            self._add_inactive_connection(fd)
+            with self._conn_lock:
+                self.fd_to_conn[fd] = conn
+                self._add_inactive_connection(fd)
             self.clients.clear()
         except Exception:
             err_msg = "Failed to serve client for {}, caught exception".format(addrinfo)
