@@ -1,6 +1,7 @@
 """*NetRef*: a transparent *network reference*. This module contains quite a lot
 of *magic*, so beware.
 """
+import collections.abc
 import sys
 import types
 from rpyc.lib import get_methods, get_id_pack
@@ -45,6 +46,19 @@ _builtin_types = [
     bytes, bytearray, type(iter(range(10))), memoryview
 ]
 _normalized_builtin_types = {}
+
+_COLLECTION_ABCS = (
+    collections.abc.MutableMapping,
+    collections.abc.Mapping,
+    collections.abc.MutableSequence,
+    collections.abc.Sequence,
+    collections.abc.MutableSet,
+    collections.abc.Set,
+    collections.abc.KeysView,
+    collections.abc.ItemsView,
+    collections.abc.ValuesView,
+    collections.abc.MappingView,
+)
 
 
 def syncreq(proxy, handler, *args):
@@ -334,6 +348,12 @@ def class_factory(id_pack, methods):
         if name not in LOCAL_ATTRS:  # i.e. `name != __class__`
             ns[name] = _make_method(name, doc)
     netref_cls = type(name_pack, (BaseNetref, ), ns)
+    if class_descriptor is not None:
+        target_cls = class_descriptor.instance
+        if isinstance(target_cls, type) and not isinstance(target_cls, NetrefMetaclass):
+            for abc_cls in _COLLECTION_ABCS:
+                if issubclass(target_cls, abc_cls) and not issubclass(netref_cls, abc_cls):
+                    abc_cls.register(netref_cls)
     return netref_cls
 
 

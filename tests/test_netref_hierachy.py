@@ -1,5 +1,8 @@
+import collections
 import inspect
 import math
+import types
+import typing
 import rpyc
 from rpyc.utils.server import ThreadedServer
 from rpyc import SlaveService
@@ -193,6 +196,37 @@ class Test_Netref_Hierarchy(unittest.TestCase):
         self.assertIsInstance(self.conn.modules.builtins.RuntimeError(), Exception)
         # TODO: below should pass
         # self.assertIsInstance(self.conn.modules.builtins.RuntimeError(), self.conn.modules.builtins.Exception)
+
+    def test_typing_abc_instancecheck(self):
+        remote_dict = self.conn.builtins.dict(a=1)
+        self.assertIsInstance(remote_dict, typing.Mapping)
+        self.assertIsInstance(remote_dict, typing.MutableMapping)
+
+        remote_list = self.conn.builtins.list([1, 2])
+        self.assertIsInstance(remote_list, typing.Sequence)
+        self.assertIsInstance(remote_list, typing.MutableSequence)
+
+        remote_tuple = self.conn.builtins.tuple([self.conn.builtins.object()])
+        self.assertIsInstance(remote_tuple, typing.Sequence)
+        self.assertNotIsInstance(remote_tuple, typing.MutableSequence)
+
+        remote_set = self.conn.builtins.set([1, 2])
+        self.assertIsInstance(remote_set, typing.AbstractSet)
+        self.assertIsInstance(remote_set, typing.MutableSet)
+
+        remote_frozenset = self.conn.builtins.frozenset([self.conn.builtins.object()])
+        self.assertIsInstance(remote_frozenset, typing.AbstractSet)
+        self.assertNotIsInstance(remote_frozenset, typing.MutableSet)
+
+        remote_od = self.conn.modules.collections.OrderedDict(a=1)
+        self.assertIsInstance(remote_od, typing.Mapping)
+        self.assertIsInstance(remote_od, typing.MutableMapping)
+
+        remote_proxy = self.conn.modules.types.MappingProxyType(remote_dict)
+        self.assertIsInstance(remote_proxy, typing.Mapping)
+        self.assertNotIsInstance(remote_proxy, typing.MutableMapping)
+        self.assertIsInstance(collections.OrderedDict(a=1), typing.Mapping)
+        self.assertIsInstance(types.MappingProxyType({"a": 1}), typing.Mapping)
 
 
 if __name__ == '__main__':
