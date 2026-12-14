@@ -286,14 +286,18 @@ class SocketStream(Stream):
         return BYTES_LITERAL("").join(data)
 
     def write(self, data):
-        try:
-            while data:
+        while data:
+            try:
                 count = self.sock.send(data[:self.MAX_IO_CHUNK])
-                data = data[count:]
-        except socket.error:
-            ex = sys.exc_info()[1]
-            self.close()
-            raise EOFError(ex)
+            except socket.timeout:
+                continue
+            except socket.error:
+                ex = sys.exc_info()[1]
+                if get_exc_errno(ex) in retry_errnos:
+                    continue
+                self.close()
+                raise EOFError(ex)
+            data = data[count:]
 
 
 class TunneledSocketStream(SocketStream):
