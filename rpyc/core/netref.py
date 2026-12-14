@@ -5,7 +5,7 @@ import sys
 import types
 from rpyc.lib import get_methods, get_id_pack
 from rpyc.lib.compat import pickle, maxint
-from rpyc.core import consts
+from rpyc.core import consts, vinegar
 
 
 builtin_id_pack_cache = {}  # name_pack -> id_pack
@@ -197,8 +197,21 @@ class BaseNetref(object, metaclass=NetrefMetaclass):
     def __str__(self):
         return syncreq(self, consts.HANDLE_STR)
 
-    def __exit__(self, exc, typ, tb):
-        return syncreq(self, consts.HANDLE_CTXEXIT, exc)  # can't pass type nor traceback
+    def __exit__(self, typ, exc, tb):
+        if typ is None:
+            dumped = None
+        else:
+            if exc is None:
+                exc = typ() if isinstance(typ, type) else typ
+            cfg = object.__getattribute__(self, "____conn__")._config
+            dumped = vinegar.dump(
+                typ,
+                exc,
+                tb,
+                cfg["include_local_traceback"],
+                cfg["include_local_version"],
+            )
+        return syncreq(self, consts.HANDLE_CTXEXIT, dumped)
 
     def __reduce_ex__(self, proto):
         # support for pickling netrefs
