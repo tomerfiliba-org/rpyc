@@ -889,14 +889,24 @@ class Connection(object):
         return self._handle_call(obj, args, kwargs)
 
     def _handle_ctxexit(self, obj, exc):  # request handler
-        if exc:
+        if exc is not None:
+            if type(exc) is tuple or (type(exc) is int and exc == consts.EXC_STOP_ITERATION) or type(exc) is str:
+                exc = self._unbox_exc(exc)
+            elif isinstance(exc, netref.BaseNetref):
+                cls_desc = type(exc).__dict__.get("__class__")
+                if (
+                    cls_desc is not None
+                    and isinstance(cls_desc.instance, type)
+                    and issubclass(cls_desc.instance, BaseException)
+                ):
+                    exc = cls_desc.instance
             try:
                 raise exc
-            except Exception:
-                exc, typ, tb = sys.exc_info()
+            except BaseException:
+                typ, exc, tb = sys.exc_info()
         else:
             typ = tb = None
-        return self._handle_getattr(obj, "__exit__")(exc, typ, tb)
+        return self._handle_getattr(obj, "__exit__")(typ, exc, tb)
 
     def _handle_instancecheck(self, obj, other_id_pack):
         # TODOs:
