@@ -120,29 +120,24 @@ run an RPyC server on machine ``C``, to which machine ``A`` would connect, and u
 
 Monkey-Patching
 ---------------
-If you have python modules that make use of the ``socket`` module (say, ``telnetlib``
-or ``asyncore``), and you want them to be able to cross networks over such a bridge,
-you can use the recipe above to "inject" ``C``'s socket module into your third-party module,
-like so::
+A client module that uses the ``socket`` module can use the same bridge.
+For example, temporarily replace ``http.client.socket`` with machine ``C``'s
+socket module to send an HTTP request to machine ``B``::
+
+    from contextlib import closing
+    import http.client
+    from unittest.mock import patch
 
     import rpyc
-    import telnetlib
 
-    machine_c = rpyc.classic.connect("machine-c")
-    telnetlib.socket = rpyc.modules.socket
+    with rpyc.classic.connect("machine-c") as machine_c:
+        with patch.object(http.client, "socket", machine_c.modules.socket):
+            with closing(http.client.HTTPConnection("machine-b", 8000, timeout=5)) as http:
+                http.request("HEAD", "/")
+                with http.getresponse() as response:
+                    print(response.status)
 
-This is called `monkey-patching <https://en.wikipedia.org/wiki/Monkey_patch>`_, it's a very
-handy technique which you can use in other places as well, to override functions, classes
-and entire modules. For instance ::
-
-    import mymodule
-    import rpyc
-    # ...
-    mymodule.os = conn.modules.os
-    mymodule.open = conn.builtins.open
-    mymodule.Telnet = conn.modules.telnetlib.Telnet
-
-That way, when ``mymodule`` makes use of supposedly local modules, these modules
-actually perform operations on the remote machine, transparently.
-
-
+This is called `monkey-patching <https://en.wikipedia.org/wiki/Monkey_patch>`_.
+The patch takes effect before the HTTP connection is created and restores
+the original socket module when the block exits. The same technique can
+replace other functions, classes or modules used by your code.
