@@ -4,14 +4,19 @@ import rpyc
 
 class MyService(rpyc.Service):
     def exposed_orphan(self):
-        """Returns a netref of a closed connection, so the client fails to inspect it when unboxing the reply"""
+        """
+        Returns a netref of a closed connection,
+        so the client fails to inspect it when unboxing the reply.
+        """
         with rpyc.connect_thread() as conn:
             return conn.root
 
 
 class Test_ReplyUnboxFailure(unittest.TestCase):
-    """A reply that fails to unbox must raise in the caller awaiting the result, not in the thread
-    that happens to serve the reply, and must not leave the connection's receive lock held.
+    """
+    A reply that fails to unbox must raise in the caller awaiting the result,
+    not in the thread that happens to serve the reply,
+    and must not leave the connection's receive lock held.
     """
 
     def setUp(self):
@@ -25,7 +30,9 @@ class Test_ReplyUnboxFailure(unittest.TestCase):
         rpyc.spawn(self.conn.serve).join()
         self.assertTrue(res.error)
         self.assertRaises(EOFError, lambda: res.value)
-        self.conn.ping()  # times out if the serving thread did not release the receive lock
+
+        # times out if the serving thread did not release the receive lock
+        self.conn.ping()
 
 
 if __name__ == "__main__":
