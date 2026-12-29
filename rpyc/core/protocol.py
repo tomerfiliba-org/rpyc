@@ -418,8 +418,11 @@ class Connection(object):
                     this_thread._remote_thread_id = UNBOUND_THREAD_ID
             if msg == consts.MSG_REPLY:
                 seq, args = brine.load(data[1:])
-                obj = self._unbox(args)
-                self._seq_request_callback(msg, seq, False, obj)
+                try:
+                    is_exc, obj = False, self._unbox(args)
+                except Exception as exc:
+                    is_exc, obj = True, exc
+                self._seq_request_callback(msg, seq, is_exc, obj)
                 if not self._bind_threads:
                     self._recvlock.release()  # releasing here fixes race condition with AsyncResult.wait
             elif msg == consts.MSG_EXCEPTION:
